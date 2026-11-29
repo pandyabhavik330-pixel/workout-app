@@ -1,0 +1,55 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#1F1B4D">
+<title>Workout Tracker</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icon-192.png">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="app-header">
+  <div class="header-row">
+    <h1>Workout Tracker</h1>
+    <label class="week-picker">Week
+      <select id="weekSelect" aria-label="Select week"></select>
+    </label>
+  </div>
+  <nav id="dayTabs" class="day-tabs" aria-label="Select day"></nav>
+</header>
+
+<main id="main">
+  <section id="view-workout" class="view"></section>
+  <section id="view-progress" class="view hidden"></section>
+  <section id="view-settings" class="view hidden"></section>
+</main>
+
+<nav class="bottom-nav">
+  <button data-view="workout" class="nav-btn active">Workout</button>
+  <button data-view="progress" class="nav-btn">Progress</button>
+  <button data-view="settings" class="nav-btn">Settings</button>
+</nav>
+
+<button id="timerFab" class="timer-fab" aria-label="Rest timer">&#9201;</button>
+<div id="timerPanel" class="timer-panel hidden">
+  <div class="timer-head">
+    <strong>Rest timer</strong>
+    <button id="timerClose" aria-label="Close timer">&times;</button>
+  </div>
+  <div id="timerDisplay" class="timer-display">0:00</div>
+  <div class="timer-presets">
+    <button data-sec="30">30s</button>
+    <button data-sec="60">60s</button>
+    <button data-sec="90">90s</button>
+    <button data-sec="120">120s</button>
+  </div>
+  <button id="timerToggle" class="btn primary">Start</button>
+</div>
+
+<script src="plan.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

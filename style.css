@@ -1,0 +1,114 @@
+* { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; }
+body {
+  margin: 0;
+  font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  background: #f4f4f8;
+  color: #222;
+  padding-bottom: 70px;
+}
+.hidden { display: none !important; }
+
+.app-header {
+  background: #1F1B4D;
+  color: #fff;
+  padding: 12px 16px calc(12px + env(safe-area-inset-top)) 16px;
+  position: sticky; top: 0; z-index: 10;
+}
+.header-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.app-header h1 { font-size: 1.2rem; margin: 0; }
+.week-picker { font-size: 0.9rem; display: flex; align-items: center; gap: 6px; }
+.week-picker select {
+  font-size: 1rem; padding: 4px 8px; border-radius: 6px; border: none;
+  background: #00D4A0; color: #1F1B4D; font-weight: 700;
+}
+.day-tabs { display: flex; gap: 8px; margin-top: 10px; overflow-x: auto; }
+.day-tab {
+  flex: 1; min-width: 70px; padding: 8px 6px; border: none; border-radius: 8px;
+  background: rgba(255,255,255,.12); color: #fff; font-size: 0.85rem; white-space: nowrap;
+}
+.day-tab.active { background: #00D4A0; color: #1F1B4D; font-weight: 700; }
+
+main { padding: 12px; max-width: 720px; margin: 0 auto; }
+
+.card {
+  background: #fff; border-radius: 12px; margin-bottom: 14px; overflow: hidden;
+  box-shadow: 0 1px 3px rgba(0,0,0,.08);
+}
+.card > h2 {
+  margin: 0; padding: 10px 14px; font-size: 0.95rem;
+  background: #e9e9f0; color: #1F1B4D;
+}
+.exercise { padding: 12px 14px; border-top: 1px solid #eee; }
+.exercise:first-of-type { border-top: none; }
+.ex-name { font-weight: 600; }
+.ex-target { font-size: 0.85rem; color: #555; margin-top: 2px; }
+.ex-notes { font-size: 0.85rem; color: #666; font-style: italic; margin-top: 2px; }
+.ex-last { font-size: 0.8rem; color: #00755c; margin-top: 4px; }
+.ex-inputs { display: flex; gap: 8px; margin-top: 8px; align-items: center; flex-wrap: wrap; }
+.ex-inputs label { display: flex; flex-direction: column; font-size: 0.75rem; color: #555; flex: 1; min-width: 70px; }
+.ex-inputs input[type="text"] {
+  padding: 8px; font-size: 1rem; border: 1px solid #ccc; border-radius: 8px; width: 100%;
+}
+.ex-done { display: flex; align-items: center; gap: 6px; font-size: 0.85rem; }
+.ex-done input { width: 20px; height: 20px; accent-color: #00D4A0; }
+.exercise.done { background: #f0fdf9; }
+.exercise.done .ex-name { text-decoration: line-through; color: #888; }
+.ex-actions { display: flex; gap: 8px; margin-top: 8px; }
+.ex-actions a, .btn {
+  display: inline-block; padding: 7px 12px; border-radius: 8px; font-size: 0.85rem;
+  border: 1px solid #1F1B4D; color: #1F1B4D; text-decoration: none; background: #fff; cursor: pointer;
+}
+.btn.primary { background: #1F1B4D; color: #fff; }
+.btn.teal { background: #00D4A0; border-color: #00D4A0; color: #1F1B4D; font-weight: 700; }
+.btn.danger { border-color: #c0392b; color: #c0392b; }
+.complete-bar { text-align: center; margin: 16px 0 30px; }
+.complete-bar .done-note { color: #00755c; font-weight: 600; }
+
+.bottom-nav {
+  position: fixed; bottom: 0; left: 0; right: 0; z-index: 20;
+  display: flex; background: #1F1B4D;
+  padding-bottom: env(safe-area-inset-bottom);
+}
+.nav-btn {
+  flex: 1; padding: 14px 0; border: none; background: none; color: #aaa;
+  font-size: 0.95rem;
+}
+.nav-btn.active { color: #00D4A0; font-weight: 700; }
+
+.timer-fab {
+  position: fixed; right: 16px; bottom: 76px; z-index: 30;
+  width: 52px; height: 52px; border-radius: 50%; border: none;
+  background: #00D4A0; color: #1F1B4D; font-size: 1.4rem;
+  box-shadow: 0 2px 8px rgba(0,0,0,.3);
+}
+.timer-panel {
+  position: fixed; right: 16px; bottom: 140px; z-index: 30; width: 220px;
+  background: #fff; border-radius: 12px; padding: 12px;
+  box-shadow: 0 4px 16px rgba(0,0,0,.25);
+}
+.timer-head { display: flex; justify-content: space-between; align-items: center; color: #1F1B4D; }
+.timer-head button { border: none; background: none; font-size: 1.3rem; cursor: pointer; }
+.timer-display { font-size: 2.4rem; text-align: center; font-weight: 700; color: #1F1B4D; margin: 8px 0; font-variant-numeric: tabular-nums; }
+.timer-presets { display: flex; gap: 6px; margin-bottom: 8px; }
+.timer-presets button {
+  flex: 1; padding: 6px 0; border-radius: 6px; border: 1px solid #1F1B4D;
+  background: #fff; color: #1F1B4D; font-size: 0.8rem;
+}
+.timer-presets button.sel { background: #1F1B4D; color: #fff; }
+#timerToggle { width: 100%; }
+
+/* Progress */
+.grid-wrap { overflow-x: auto; }
+table { border-collapse: collapse; width: 100%; background: #fff; }
+th, td { border: 1px solid #ddd; padding: 6px 8px; font-size: 0.85rem; text-align: center; }
+th { background: #1F1B4D; color: #fff; }
+td.tick { color: #00755c; font-weight: 700; }
+.progress-block { background: #fff; border-radius: 12px; padding: 14px; margin-bottom: 14px; box-shadow: 0 1px 3px rgba(0,0,0,.08); }
+.progress-block h3 { margin: 0 0 10px; color: #1F1B4D; font-size: 1rem; }
+#exerciseSelect { width: 100%; padding: 8px; font-size: 1rem; border-radius: 8px; border: 1px solid #ccc; margin-bottom: 10px; }
+.chart-note { color: #777; font-size: 0.85rem; }
+
+/* Settings */
+.settings-block { background: #fff; border-radius: 12px; padding: 14px; margin-bottom: 14px; box-shadow: 0 1px 3px rgba(0,0,0,.08); }
+.settings-block .btn { margin: 4px 8px 4px 0; }
