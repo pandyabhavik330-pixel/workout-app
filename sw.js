@@ -1,10 +1,12 @@
-var CACHE = "workout-tracker-v2";
+var CACHE = "workout-tracker-v4";
 var FILES = [
   "./",
   "index.html",
   "style.css",
   "app.js",
   "plan.js",
+  "diet.js",
+  "nutrition.js",
   "manifest.webmanifest",
   "icon.svg",
   "icon-192.png",

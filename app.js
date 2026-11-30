@@ -7,7 +7,7 @@
 
   /* ---------- state ---------- */
   function blankState() {
-    return { currentWeek: 1, log: {}, completed: {} };
+    return { currentWeek: 1, log: {}, completed: {}, diet: {}, portions: {} };
   }
   function loadState() {
     try {
@@ -18,6 +18,8 @@
       if (typeof s.currentWeek !== "number") s.currentWeek = 1;
       if (!s.log || typeof s.log !== "object") s.log = {};
       if (!s.completed || typeof s.completed !== "object") s.completed = {};
+      if (!s.diet || typeof s.diet !== "object") s.diet = {};
+      if (!s.portions || typeof s.portions !== "object") s.portions = {};
       return s;
     } catch (e) {
       return blankState();
@@ -47,6 +49,88 @@
   function todayStr() {
     var d = new Date();
     return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0");
+  }
+  function shiftDate(dateStr, delta) {
+    var p = dateStr.split("-").map(Number);
+    var d = new Date(p[0], p[1] - 1, p[2]);
+    d.setDate(d.getDate() + delta);
+    return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0");
+  }
+  function dietDay(dateStr) {
+    if (!state.diet[dateStr]) state.diet[dateStr] = { meals: {}, note: "" };
+    return state.diet[dateStr];
+  }
+  function mealsDone(dateStr) {
+    var d = state.diet[dateStr];
+    if (!d || !d.meals) return 0;
+    return DIET.filter(function (m) { return d.meals[m.id]; }).length;
+  }
+
+  /* ---------- nutrition ---------- */
+  function choiceFor(dateStr, choiceKey) {
+    var dd = state.diet[dateStr];
+    if (dd && dd.choices && dd.choices[choiceKey]) return dd.choices[choiceKey];
+    var dates = Object.keys(state.diet).filter(function (d) { return d < dateStr; }).sort().reverse();
+    for (var i = 0; i < dates.length; i++) {
+      var c = state.diet[dates[i]].choices;
+      if (c && c[choiceKey]) return c[choiceKey];
+    }
+    return NUTRITION.choices[choiceKey].default;
+  }
+  function portionKey(mealId, itemId) { return mealId + "." + itemId; }
+  function itemGrams(mealId, item) {
+    var v = state.portions[portionKey(mealId, item.id)];
+    return typeof v === "number" && !isNaN(v) ? v : item.grams;
+  }
+  function itemFoodKey(dateStr, item) {
+    if (item.choice) return choiceFor(dateStr, item.choice);
+    return item.food;
+  }
+  function blankTotals() {
+    var t = {};
+    NUTRITION.nutrients.forEach(function (n) { t[n.key] = 0; });
+    return t;
+  }
+  function mealTotals(dateStr, mealId) {
+    var t = blankTotals();
+    (NUTRITION.meals[mealId] || []).forEach(function (item) {
+      var food = NUTRITION.foods[itemFoodKey(dateStr, item)];
+      var g = itemGrams(mealId, item);
+      if (!food) return;
+      NUTRITION.nutrients.forEach(function (n) {
+        t[n.key] += (food[n.key] || 0) * g / 100;
+      });
+    });
+    return t;
+  }
+  function dayTotals(dateStr) {
+    var t = blankTotals();
+    var dd = state.diet[dateStr];
+    if (!dd || !dd.meals) return t;
+    DIET.forEach(function (meal) {
+      if (!dd.meals[meal.id]) return;
+      var mt = mealTotals(dateStr, meal.id);
+      NUTRITION.nutrients.forEach(function (n) { t[n.key] += mt[n.key]; });
+    });
+    return t;
+  }
+  function fmtNutrient(n, v) {
+    if (n.unit === "g") return v < 10 ? v.toFixed(1) : String(Math.round(v));
+    return Math.abs(v) >= 10 ? String(Math.round(v)) : v.toFixed(1);
+  }
+  function itemUnit(item) {
+    return item.food === "cd_milk" ? "ml" : "g";
+  }
+  function itemText(dateStr, mealId, item) {
+    var g = itemGrams(mealId, item);
+    var unit = itemUnit(item);
+    if (item.choice) {
+      var c = NUTRITION.choices[item.choice];
+      var sel = choiceFor(dateStr, item.choice);
+      var opt = c.options.filter(function (o) { return o.food === sel; })[0];
+      return c.label + ": " + (opt ? opt.label : sel) + " — " + g + " " + unit;
+    }
+    return item.label + " — " + g + " " + unit;
   }
   function el(tag, cls, text) {
     var e = document.createElement(tag);
@@ -89,9 +173,13 @@
       document.querySelectorAll(".nav-btn").forEach(function (b) { b.classList.toggle("active", b === btn); });
       document.querySelectorAll(".view").forEach(function (v) { v.classList.add("hidden"); });
       document.getElementById("view-" + currentView).classList.remove("hidden");
+      var workoutOnly = currentView !== "diet";
+      document.querySelector(".week-picker").classList.toggle("hidden", !workoutOnly);
+      dayTabs.classList.toggle("hidden", !workoutOnly);
       if (currentView === "progress") renderProgress();
       if (currentView === "settings") renderSettings();
       if (currentView === "workout") renderWorkout();
+      if (currentView === "diet") renderDiet();
     });
   });
 
@@ -214,6 +302,157 @@
     view.appendChild(bar);
   }
 
+  /* ---------- diet view ---------- */
+  var dietDate = todayStr();
+
+  function dietDateLabel(dateStr) {
+    if (dateStr === todayStr()) return "Today";
+    var p = dateStr.split("-").map(Number);
+    return new Date(p[0], p[1] - 1, p[2])
+      .toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short" });
+  }
+
+  function renderDiet() {
+    var view = document.getElementById("view-diet");
+    view.innerHTML = "";
+    var dd = dietDay(dietDate);
+    var today = todayStr();
+
+    var row = el("div", "diet-date-row");
+    var prev = el("button", "btn diet-nav-btn", "‹");
+    prev.setAttribute("aria-label", "Previous day");
+    prev.addEventListener("click", function () {
+      dietDate = shiftDate(dietDate, -1);
+      renderDiet();
+    });
+    var next = el("button", "btn diet-nav-btn", "›");
+    next.setAttribute("aria-label", "Next day");
+    next.disabled = dietDate >= today;
+    next.addEventListener("click", function () {
+      if (dietDate < today) {
+        dietDate = shiftDate(dietDate, 1);
+        renderDiet();
+      }
+    });
+    row.appendChild(prev);
+    row.appendChild(el("span", "diet-date-label", dietDateLabel(dietDate)));
+    row.appendChild(next);
+    view.appendChild(row);
+
+    view.appendChild(el("p", "diet-summary", mealsDone(dietDate) + " / " + DIET.length + " meals"));
+
+    /* today's nutrition panel */
+    var totals = dayTotals(dietDate);
+    var panel = el("div", "card diet-card nutr-panel");
+    panel.appendChild(el("h2", null, "Today's nutrition"));
+    var grid = el("div", "nutr-grid");
+    NUTRITION.nutrients.forEach(function (n) {
+      var v = totals[n.key];
+      var pct = n.goal ? v / n.goal : 0;
+      var cell = el("div", "nutr-cell");
+      cell.appendChild(el("div", "nutr-label", n.label));
+      var val = n.limit
+        ? fmtNutrient(n, v) + " / under " + fmtNutrient(n, n.goal) + " " + n.unit
+        : fmtNutrient(n, v) + " / " + fmtNutrient(n, n.goal) + " " + n.unit;
+      cell.appendChild(el("div", "nutr-val", val));
+      var barWrap = el("div", "nutr-bar");
+      var fill = el("div", "nutr-fill");
+      fill.style.width = Math.min(pct, 1) * 100 + "%";
+      var cls;
+      if (n.limit) cls = pct <= 1 ? "ok" : "over";
+      else cls = pct >= 0.9 ? "ok" : pct >= 0.7 ? "warn" : "low";
+      fill.classList.add("fill-" + cls);
+      barWrap.appendChild(fill);
+      cell.appendChild(barWrap);
+      grid.appendChild(cell);
+    });
+    panel.appendChild(grid);
+    view.appendChild(panel);
+
+    DIET.forEach(function (meal) {
+      var done = !!dd.meals[meal.id];
+      var card = el("div", "card diet-card" + (done ? " done" : ""));
+      var h = el("h2");
+      var lab = el("label", "diet-meal-label");
+      var cb = document.createElement("input");
+      cb.type = "checkbox";
+      cb.checked = done;
+      cb.addEventListener("change", function () {
+        dd.meals[meal.id] = cb.checked;
+        if (!cb.checked) delete dd.meals[meal.id];
+        save();
+        renderDiet();
+      });
+      lab.appendChild(cb);
+      lab.appendChild(document.createTextNode(meal.name));
+      h.appendChild(lab);
+      card.appendChild(h);
+      if (meal.note) card.appendChild(el("p", "ex-notes diet-note", meal.note));
+      var items = NUTRITION.meals[meal.id] || [];
+      var ul = document.createElement("ul");
+      ul.className = "diet-items";
+      items.forEach(function (item) {
+        var li = el("li");
+        li.appendChild(document.createTextNode(itemText(dietDate, meal.id, item)));
+        if (item.choice) {
+          var c = NUTRITION.choices[item.choice];
+          var selEl = document.createElement("select");
+          selEl.className = "diet-choice";
+          c.options.forEach(function (o) {
+            var opt = document.createElement("option");
+            opt.value = o.food;
+            opt.textContent = o.label;
+            selEl.appendChild(opt);
+          });
+          selEl.value = choiceFor(dietDate, item.choice);
+          selEl.addEventListener("change", function () {
+            if (!dd.choices) dd.choices = {};
+            dd.choices[item.choice] = selEl.value;
+            save();
+            renderDiet();
+          });
+          li.appendChild(selEl);
+        }
+        ul.appendChild(li);
+      });
+      card.appendChild(ul);
+
+      /* macro summary + details */
+      var mt = mealTotals(dietDate, meal.id);
+      var macroBox = el("div", "meal-macros" + (done ? "" : " unticked"));
+      macroBox.appendChild(el("div", "macro-line",
+        "≈ " + Math.round(mt.kcal) + " kcal · P " + Math.round(mt.protein * 10) / 10 + " g · C " +
+        Math.round(mt.carbs) + " g · F " + Math.round(mt.fat * 10) / 10 + " g"));
+      var detBtn = el("button", "btn details-btn", "Details");
+      var detBox = el("div", "nutr-details hidden");
+      NUTRITION.nutrients.forEach(function (n) {
+        detBox.appendChild(el("div", "nutr-detail-row",
+          n.label + ": " + fmtNutrient(n, mt[n.key]) + " " + n.unit));
+      });
+      detBtn.addEventListener("click", function () {
+        detBox.classList.toggle("hidden");
+        detBtn.textContent = detBox.classList.contains("hidden") ? "Details" : "Hide";
+      });
+      macroBox.appendChild(detBtn);
+      macroBox.appendChild(detBox);
+      card.appendChild(macroBox);
+      view.appendChild(card);
+    });
+
+    var noteBlock = el("div", "card diet-card");
+    noteBlock.appendChild(el("h2", null, "Notes for the day"));
+    var ta = document.createElement("textarea");
+    ta.className = "diet-textarea";
+    ta.placeholder = "e.g. skipped smoothie, had extra roti";
+    ta.value = dd.note || "";
+    ta.addEventListener("input", function () {
+      dd.note = ta.value;
+      save();
+    });
+    noteBlock.appendChild(ta);
+    view.appendChild(noteBlock);
+  }
+
   /* ---------- progress view ---------- */
   function renderProgress() {
     var view = document.getElementById("view-progress");
@@ -241,6 +480,61 @@
     wrap.appendChild(tbl);
     block1.appendChild(wrap);
     view.appendChild(block1);
+
+    /* diet last 14 days */
+    var blockD = el("div", "progress-block");
+    blockD.appendChild(el("h3", null, "Diet – last 14 days"));
+    var today = todayStr();
+    var dates = [];
+    for (var i = 0; i < 14; i++) dates.push(shiftDate(today, -i));
+    var total7 = 0, days7 = 0;
+    dates.forEach(function (dStr, idx) {
+      var done = mealsDone(dStr);
+      if (idx < 7 && state.diet[dStr]) { total7 += done; days7++; }
+      var r = el("div", "diet-prog-row");
+      r.appendChild(el("span", "diet-prog-date", dietDateLabel(dStr)));
+      r.appendChild(el("span", "diet-prog-count", done + "/" + DIET.length));
+      var barWrap = el("div", "diet-prog-bar");
+      var fill = el("div", "diet-prog-fill");
+      fill.style.width = (done / DIET.length * 100) + "%";
+      barWrap.appendChild(fill);
+      r.appendChild(barWrap);
+      blockD.appendChild(r);
+    });
+    blockD.appendChild(el("p", "chart-note",
+      "Average last 7 days: " + (days7 ? (total7 / days7).toFixed(1) : "0") + " / " + DIET.length + " meals"));
+
+    /* average daily intake, last 7 days with data */
+    var dataDates = Object.keys(state.diet).filter(function (d) {
+      var dd = state.diet[d];
+      return dd && dd.meals && Object.keys(dd.meals).length;
+    }).sort().reverse().slice(0, 7);
+    blockD.appendChild(el("h4", null, "Average daily intake (last 7 days with data)"));
+    if (!dataDates.length) {
+      blockD.appendChild(el("p", "chart-note", "No meals ticked yet."));
+    } else {
+      var avgs = blankTotals();
+      dataDates.forEach(function (d) {
+        var dt = dayTotals(d);
+        NUTRITION.nutrients.forEach(function (n) { avgs[n.key] += dt[n.key] / dataDates.length; });
+      });
+      var at = document.createElement("table");
+      var ahr = document.createElement("tr");
+      ["Nutrient", "Avg", "Goal", "%"].forEach(function (h) { ahr.appendChild(el("th", null, h)); });
+      at.appendChild(ahr);
+      NUTRITION.nutrients.forEach(function (n) {
+        var tr = document.createElement("tr");
+        tr.appendChild(el("td", null, n.label));
+        tr.appendChild(el("td", null, fmtNutrient(n, avgs[n.key]) + " " + n.unit));
+        tr.appendChild(el("td", null, (n.limit ? "under " : "") + fmtNutrient(n, n.goal) + " " + n.unit));
+        tr.appendChild(el("td", null, Math.round(avgs[n.key] / n.goal * 100) + "%"));
+        at.appendChild(tr);
+      });
+      var aw = el("div", "grid-wrap");
+      aw.appendChild(at);
+      blockD.appendChild(aw);
+    }
+    view.appendChild(blockD);
 
     /* exercise chart */
     var block2 = el("div", "progress-block");
@@ -358,6 +652,23 @@
     });
     download("workout-log.csv", "﻿" + lines.join("\r\n"), "text/csv;charset=utf-8");
   }
+  function exportDietCSV() {
+    var head = ["Date"].concat(DIET.map(function (m) { return m.name; })).concat(["Meals done", "Notes"])
+      .concat(NUTRITION.nutrients.map(function (n) { return n.label + " (" + n.unit + ")"; }));
+    var lines = [head.map(csvCell).join(",")];
+    Object.keys(state.diet).sort().forEach(function (dStr) {
+      var dd = state.diet[dStr];
+      var row = [dStr];
+      DIET.forEach(function (m) {
+        row.push(dd.meals && dd.meals[m.id] ? "Yes" : "");
+      });
+      row.push(mealsDone(dStr), dd.note || "");
+      var dt = dayTotals(dStr);
+      NUTRITION.nutrients.forEach(function (n) { row.push(Math.round(dt[n.key] * 10) / 10); });
+      lines.push(row.map(csvCell).join(","));
+    });
+    download("diet-log.csv", "﻿" + lines.join("\r\n"), "text/csv;charset=utf-8");
+  }
 
   function renderSettings() {
     var view = document.getElementById("view-settings");
@@ -368,6 +679,10 @@
     var csv = el("button", "btn primary", "Export to Excel (CSV)");
     csv.addEventListener("click", exportCSV);
     block.appendChild(csv);
+
+    var dietCsv = el("button", "btn primary", "Export diet log (CSV)");
+    dietCsv.addEventListener("click", exportDietCSV);
+    block.appendChild(dietCsv);
 
     var bak = el("button", "btn", "Backup (JSON)");
     bak.addEventListener("click", function () {
@@ -394,6 +709,8 @@
             return;
           }
           if (!confirm("Restore this backup? Current data will be overwritten.")) return;
+          if (!s.diet || typeof s.diet !== "object") s.diet = {};
+          if (!s.portions || typeof s.portions !== "object") s.portions = {};
           state = s;
           save();
           weekSelect.value = state.currentWeek;
@@ -408,6 +725,48 @@
     });
     resLab.appendChild(file);
     block.appendChild(resLab);
+
+    /* diet portions */
+    var pblock = el("div", "settings-block");
+    pblock.appendChild(el("h3", null, "Diet portions"));
+    pblock.appendChild(el("p", "chart-note",
+      "Overrides apply to all days, past and future. Leave empty to use the default amount."));
+    DIET.forEach(function (meal) {
+      var items = NUTRITION.meals[meal.id] || [];
+      if (!items.length) return;
+      pblock.appendChild(el("h4", "portion-meal", meal.name));
+      items.forEach(function (item) {
+        var row = el("div", "portion-row");
+        row.appendChild(el("span", "portion-label", item.choice ? NUTRITION.choices[item.choice].label + " (" + item.label + ")" : item.label));
+        var inp = document.createElement("input");
+        inp.type = "number";
+        inp.step = "0.5";
+        inp.min = "0";
+        inp.className = "portion-input";
+        inp.placeholder = String(item.grams) + " " + itemUnit(item);
+        var cur = state.portions[portionKey(meal.id, item.id)];
+        if (typeof cur === "number") inp.value = cur;
+        inp.addEventListener("input", function () {
+          var v = parseFloat(inp.value);
+          if (inp.value === "" || isNaN(v)) delete state.portions[portionKey(meal.id, item.id)];
+          else state.portions[portionKey(meal.id, item.id)] = v;
+          save();
+        });
+        row.appendChild(inp);
+        pblock.appendChild(row);
+      });
+    });
+    var resetP = el("button", "btn", "Reset portions");
+    resetP.addEventListener("click", function () {
+      state.portions = {};
+      save();
+      renderSettings();
+    });
+    pblock.appendChild(resetP);
+    pblock.appendChild(el("p", "chart-note portion-meta", NUTRITION.profile));
+    pblock.appendChild(el("p", "chart-note portion-meta", NUTRITION.sources));
+    pblock.appendChild(el("p", "chart-note portion-meta", "Values are estimates (±10–15% for home-cooked food)."));
+    view.appendChild(pblock);
 
     var reset = el("button", "btn danger", "Reset all data");
     reset.addEventListener("click", function () {

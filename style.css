@@ -112,3 +112,48 @@ td.tick { color: #00755c; font-weight: 700; }
 /* Settings */
 .settings-block { background: #fff; border-radius: 12px; padding: 14px; margin-bottom: 14px; box-shadow: 0 1px 3px rgba(0,0,0,.08); }
 .settings-block .btn { margin: 4px 8px 4px 0; }
+
+/* Diet */
+.diet-date-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 6px; }
+.diet-nav-btn { min-width: 44px; font-size: 1.2rem; font-weight: 700; }
+.diet-nav-btn:disabled { opacity: .4; }
+.diet-date-label { font-weight: 700; color: #1F1B4D; font-size: 1.05rem; }
+.diet-summary { text-align: center; color: #555; font-size: 0.9rem; margin: 4px 0 12px; }
+.diet-card.done h2 { background: #d9f7ee; }
+.diet-meal-label { display: flex; align-items: center; gap: 8px; cursor: pointer; }
+.diet-meal-label input { width: 18px; height: 18px; accent-color: #00D4A0; }
+.diet-card.done .diet-meal-label { color: #00755c; }
+.diet-note { padding: 0 14px; margin: 8px 0 0; }
+.diet-items { margin: 8px 14px 12px; padding-left: 20px; font-size: 0.9rem; color: #333; }
+.diet-textarea { width: calc(100% - 28px); margin: 10px 14px 14px; min-height: 70px; padding: 8px; font: inherit; font-size: 0.95rem; border: 1px solid #ccc; border-radius: 8px; resize: vertical; }
+.diet-prog-row { display: flex; align-items: center; gap: 10px; padding: 4px 0; font-size: 0.85rem; }
+.diet-prog-date { width: 90px; color: #555; }
+.diet-prog-count { width: 34px; font-weight: 700; color: #1F1B4D; }
+.diet-prog-bar { flex: 1; height: 10px; background: #eee; border-radius: 5px; overflow: hidden; }
+.diet-prog-fill { height: 100%; background: #00D4A0; }
+
+/* Nutrition */
+.nutr-panel h2 { margin-bottom: 0; }
+.nutr-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px 12px; padding: 10px 14px 14px; }
+.nutr-cell { font-size: 0.78rem; }
+.nutr-label { font-weight: 600; color: #1F1B4D; }
+.nutr-val { color: #555; }
+.nutr-bar { height: 6px; background: #eee; border-radius: 3px; margin-top: 3px; overflow: hidden; }
+.nutr-fill { height: 100%; }
+.fill-ok { background: #00D4A0; }
+.fill-warn { background: #f0a020; }
+.fill-low { background: #e06060; }
+.fill-over { background: #c0392b; }
+.meal-macros { padding: 0 14px 12px; font-size: 0.85rem; }
+.meal-macros.unticked { opacity: .55; }
+.macro-line { color: #555; }
+.details-btn { margin-top: 6px; font-size: 0.75rem; padding: 4px 10px; }
+.nutr-details { display: grid; grid-template-columns: 1fr 1fr; gap: 2px 12px; margin-top: 8px; }
+.nutr-detail-row { font-size: 0.78rem; color: #555; }
+.diet-choice { margin-left: 6px; font-size: 0.8rem; padding: 2px 4px; border-radius: 6px; border: 1px solid #ccc; }
+.portion-meal { margin: 12px 0 4px; color: #1F1B4D; font-size: 0.9rem; }
+.portion-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 3px 0; font-size: 0.85rem; }
+.portion-label { flex: 1; color: #333; }
+.portion-input { width: 90px; padding: 5px 6px; font-size: 0.9rem; border: 1px solid #ccc; border-radius: 6px; }
+.portion-meta { margin-top: 10px; }
+.progress-block h4 { margin: 14px 0 8px; color: #1F1B4D; font-size: 0.9rem; }
