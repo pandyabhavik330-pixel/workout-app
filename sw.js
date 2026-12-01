@@ -1,4 +1,4 @@
-var CACHE = "workout-tracker-v6";
+var CACHE = "workout-tracker-v7";
 var FILES = [
   "./",
   "index.html",

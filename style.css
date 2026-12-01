@@ -181,3 +181,8 @@ td.tick { color: #00755c; font-weight: 700; }
 .extra-item-head { font-weight: 700; color: #1F1B4D; grid-column: 1 / -1; margin-top: 4px; }
 .gemini-key { width: 160px; }
 .gemini-status { margin: 8px 0; }
+.portion-input { width: 70px; text-align: right; }
+.portion-unit { width: 22px; color: #666; font-size: 0.8rem; }
+.portion-status { width: 74px; font-size: 0.75rem; color: #0a8f6c; }
+.portion-changed .portion-label { font-weight: 600; color: #1F1B4D; }
+.portion-changed .portion-input { border-color: #00D4A0; background: #effdf8; }
