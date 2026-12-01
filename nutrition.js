@@ -546,24 +546,6 @@ const NUTRITION = {
    "potassium": 443,
    "sodium": 3
   },
-  "oats": {
-   "kcal": 379,
-   "protein": 13.2,
-   "carbs": 67.7,
-   "fat": 6.5,
-   "fibre": 10.1,
-   "vitA": 0,
-   "vitC": 0,
-   "vitD": 0,
-   "B12": 0,
-   "folate": 32,
-   "calcium": 52,
-   "iron": 4.3,
-   "magnesium": 138,
-   "zinc": 3.6,
-   "potassium": 362,
-   "sodium": 6
-  },
   "oil": {
    "kcal": 884,
    "protein": 0,
@@ -744,6 +726,24 @@ const NUTRITION = {
    "potassium": 400,
    "sodium": 10
   },
+  "te_protein_oats": {
+   "kcal": 384,
+   "protein": 28.5,
+   "carbs": 52.7,
+   "fat": 9.3,
+   "fibre": 12.0,
+   "vitA": 0,
+   "vitC": 0,
+   "vitD": 0,
+   "B12": 0,
+   "folate": 60,
+   "calcium": 100,
+   "iron": 6.0,
+   "magnesium": 150,
+   "zinc": 3.5,
+   "potassium": 600,
+   "sodium": 143
+  },
   "veggies": {
    "kcal": 35,
    "protein": 1.5,
@@ -877,9 +877,9 @@ const NUTRITION = {
    },
    {
     "id": "oats",
-    "label": "Rolled oats",
+    "label": "True Elements High Protein Oats",
     "grams": 50,
-    "food": "oats"
+    "food": "te_protein_oats"
    }
   ],
   "snack": [

@@ -157,3 +157,27 @@ td.tick { color: #00755c; font-weight: 700; }
 .portion-input { width: 90px; padding: 5px 6px; font-size: 0.9rem; border: 1px solid #ccc; border-radius: 6px; }
 .portion-meta { margin-top: 10px; }
 .progress-block h4 { margin: 14px 0 8px; color: #1F1B4D; font-size: 0.9rem; }
+
+/* Snap a meal */
+.snap-btns { display: flex; gap: 8px; padding: 10px 14px 14px; flex-wrap: wrap; }
+.snap-nokey { padding: 10px 14px 14px; }
+.snap-panel { padding: 0 14px 14px; }
+.snap-thumb { max-width: 100%; max-height: 180px; border-radius: 8px; display: block; margin-bottom: 8px; }
+.snap-ta { width: 100%; margin: 0 0 8px; }
+.snap-status { font-size: 0.85rem; color: #555; margin-top: 6px; }
+.snap-error { margin-top: 6px; }
+.snap-friendly { color: #c0392b; font-size: 0.9rem; margin: 0; }
+.snap-raw { color: #999; font-size: 0.7rem; word-break: break-all; margin: 4px 0 0; }
+.snap-flag { color: #b36b00; font-size: 0.85rem; }
+.snap-conf { font-size: 0.85rem; color: #555; margin: 6px 0; }
+.snap-name { width: 100%; padding: 8px; font-size: 1rem; border: 1px solid #ccc; border-radius: 8px; margin-top: 8px; }
+.snap-item { display: flex; align-items: center; gap: 8px; padding: 4px 0; font-size: 0.85rem; }
+.snap-item-name { flex: 1; }
+.snap-rm { border: none; background: none; color: #c0392b; font-size: 1rem; cursor: pointer; }
+.snap-totals { font-weight: 700; color: #1F1B4D; }
+.extra-card h2 { display: flex; justify-content: space-between; }
+.extra-macro { padding: 0 14px; }
+.extra-card .details-btn, .extra-card .extra-del { margin: 0 0 12px 14px; }
+.extra-item-head { font-weight: 700; color: #1F1B4D; grid-column: 1 / -1; margin-top: 4px; }
+.gemini-key { width: 160px; }
+.gemini-status { margin: 8px 0; }

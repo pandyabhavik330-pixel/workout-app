@@ -106,11 +106,15 @@
   function dayTotals(dateStr) {
     var t = blankTotals();
     var dd = state.diet[dateStr];
-    if (!dd || !dd.meals) return t;
+    if (!dd) return t;
     DIET.forEach(function (meal) {
-      if (!dd.meals[meal.id]) return;
+      if (!dd.meals || !dd.meals[meal.id]) return;
       var mt = mealTotals(dateStr, meal.id);
       NUTRITION.nutrients.forEach(function (n) { t[n.key] += mt[n.key]; });
+    });
+    extrasOf(dateStr).forEach(function (ex) {
+      var et = extraTotals(ex);
+      NUTRITION.nutrients.forEach(function (n) { t[n.key] += et[n.key]; });
     });
     return t;
   }
@@ -120,6 +124,138 @@
   }
   function itemUnit(item) {
     return item.food === "cd_milk" ? "ml" : "g";
+  }
+
+  /* ---------- snap a meal (Google Gemini) ---------- */
+  var GEMINI_STORE = "gemini:v1";
+  var GEMINI_MODELS = ["gemini-3.8-flash", "gemini-4-hydrogen", "gemini-3.6-flash", "gemini-3.5-flash-lite"];
+  var GEMINI_PROMPT = `You are a nutrition estimator for an Indian vegetarian user. Analyse the meal in the photo (and/or the description) and estimate what was eaten.
+Rules:
+- Identify each distinct food/dish. Use common Indian names where applicable (e.g. "aloo paratha", "dal tadka", "jeera rice").
+- Estimate the portion in grams (or ml for drinks) from visual cues: plate/katori/glass size, spoon, hand. Assume a standard Indian dinner plate is ~27 cm, a katori ~150 ml.
+- Assume typical Indian home-style preparation, and include the oil/ghee/butter/sugar normally used in that dish in its numbers, even if not visible.
+- If the user's description gives quantities or ingredients, trust it over the photo.
+- Values are for the estimated portion (not per 100 g). Use realistic values based on IFCT 2017 / USDA data.
+- Units: kcal; protein, carbs, fat, fibre in g; vitA, vitD, B12, folate in µg; vitC, calcium, iron, magnesium, zinc, potassium, sodium in mg. Use 0 when negligible. Numbers only, no ranges or strings.
+- If the image is not food, return an empty items array and explain in "notes".
+Return ONLY JSON in exactly this shape:
+{"items":[{"name":"","portion":"e.g. 2 medium pieces","grams":0,"kcal":0,"protein":0,"carbs":0,"fat":0,"fibre":0,"vitA":0,"vitC":0,"vitD":0,"B12":0,"folate":0,"calcium":0,"iron":0,"magnesium":0,"zinc":0,"potassium":0,"sodium":0}],"confidence":"low|medium|high","notes":"short assumptions, e.g. hidden ghee estimated"}
+User's description (may be empty): `;
+
+  function geminiCfg() {
+    try {
+      var s = JSON.parse(localStorage.getItem(GEMINI_STORE) || "{}");
+      return { apiKey: s.apiKey || "", model: s.model || GEMINI_MODELS[0] };
+    } catch (e) {
+      return { apiKey: "", model: GEMINI_MODELS[0] };
+    }
+  }
+  function saveGeminiCfg(apiKey, model) {
+    localStorage.setItem(GEMINI_STORE, JSON.stringify({ apiKey: apiKey, model: model }));
+  }
+  function geminiFriendly(status, raw) {
+    if ((status === 400 || status === 403) && /api.?key/i.test(raw || "")) return "Key invalid — check it in Settings";
+    if (status === 429) return "Free limit reached for now; try later or pick another model in Settings";
+    if (status === 404) return "Model not available, pick another in Settings";
+    return "Request failed (HTTP " + status + ")";
+  }
+  function callGemini(parts) {
+    var cfg = geminiCfg();
+    var ctrl = new AbortController();
+    var to = setTimeout(function () { ctrl.abort(); }, 60000);
+    return fetch("https://generativelanguage.googleapis.com/v1beta/models/" + cfg.model + ":generateContent", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "x-goog-api-key": cfg.apiKey },
+      body: JSON.stringify({
+        contents: [{ role: "user", parts: parts }],
+        generationConfig: { responseMimeType: "application/json", temperature: 0.2 }
+      }),
+      signal: ctrl.signal
+    }).then(function (res) {
+      if (!res.ok) {
+        return res.text().then(function (t) {
+          throw { friendly: geminiFriendly(res.status, t), raw: t };
+        });
+      }
+      return res.json();
+    }).then(function (j) {
+      clearTimeout(to);
+      var text = ((j.candidates || [])[0] && j.candidates[0].content && j.candidates[0].content.parts || [])
+        .map(function (p) { return p.text || ""; }).join("");
+      var clean = text.replace(/```/g, "");
+      var a = clean.indexOf("{"), b = clean.lastIndexOf("}");
+      if (a < 0 || b < a) throw { friendly: "Could not read the response", raw: text };
+      try { return JSON.parse(clean.slice(a, b + 1)); } catch (pe) { throw { friendly: "Could not read the response", raw: text }; }
+    }).catch(function (e) {
+      clearTimeout(to);
+      if (e && e.friendly) throw e;
+      if (e && e.name === "AbortError") throw { friendly: "Timed out — try again", raw: "timeout" };
+      throw { friendly: "Needs internet", raw: String(e && e.message || e) };
+    });
+  }
+  function validateAnalysis(j) {
+    var out = { items: [], confidence: "low", notes: "", unusual: false };
+    if (!j || typeof j !== "object") return out;
+    if (["low", "medium", "high"].indexOf(j.confidence) >= 0) out.confidence = j.confidence;
+    if (typeof j.notes === "string") out.notes = j.notes;
+    (Array.isArray(j.items) ? j.items : []).forEach(function (it) {
+      if (!it || typeof it !== "object") return;
+      var name = String(it.name || "").trim().slice(0, 80);
+      if (!name) return;
+      var item = { name: name, portion: String(it.portion || "") };
+      var v = parseFloat(it.grams);
+      item.grams = isFinite(v) && v >= 0 ? v : 0;
+      NUTRITION.nutrients.forEach(function (n) {
+        var x = parseFloat(it[n.key]);
+        item[n.key] = isFinite(x) && x >= 0 ? x : 0;
+      });
+      if (item.kcal > 3000) { item.kcal = 3000; out.unusual = true; }
+      out.items.push(item);
+    });
+    return out;
+  }
+  function fileToJpegBase64(file) {
+    var bmpP;
+    if (window.createImageBitmap) {
+      try {
+        bmpP = createImageBitmap(file, { imageOrientation: "from-image" });
+      } catch (e) {
+        bmpP = createImageBitmap(file);
+      }
+    } else {
+      bmpP = new Promise(function (res, rej) {
+        var url = URL.createObjectURL(file);
+        var img = new Image();
+        img.onload = function () { URL.revokeObjectURL(url); res(img); };
+        img.onerror = rej;
+        img.src = url;
+      });
+    }
+    return bmpP.then(function (bmp) {
+      var w = bmp.width, h = bmp.height;
+      var sc = Math.min(1, 1024 / Math.max(w, h));
+      var cv = document.createElement("canvas");
+      cv.width = Math.max(1, Math.round(w * sc));
+      cv.height = Math.max(1, Math.round(h * sc));
+      cv.getContext("2d").drawImage(bmp, 0, 0, cv.width, cv.height);
+      if (bmp.close) bmp.close();
+      return cv.toDataURL("image/jpeg", 0.8).split(",")[1];
+    });
+  }
+  function extrasOf(dateStr) {
+    var dd = state.diet[dateStr];
+    return dd && Array.isArray(dd.extras) ? dd.extras : [];
+  }
+  function extraTotals(ex) {
+    var t = blankTotals();
+    ex.items.forEach(function (it) {
+      NUTRITION.nutrients.forEach(function (n) { t[n.key] += it[n.key] || 0; });
+    });
+    return t;
+  }
+  function nowHM() {
+    var d = new Date();
+    return String(d.getHours()).padStart(2, "0") + ":" + String(d.getMinutes()).padStart(2, "0");
   }
   function itemText(dateStr, mealId, item) {
     var g = itemGrams(mealId, item);
@@ -339,7 +475,9 @@
     row.appendChild(next);
     view.appendChild(row);
 
-    view.appendChild(el("p", "diet-summary", mealsDone(dietDate) + " / " + DIET.length + " meals"));
+    var extraN = extrasOf(dietDate).length;
+    view.appendChild(el("p", "diet-summary",
+      mealsDone(dietDate) + " / " + DIET.length + " meals" + (extraN ? " + " + extraN + " extra" : "")));
 
     /* today's nutrition panel */
     var totals = dayTotals(dietDate);
@@ -439,6 +577,8 @@
       view.appendChild(card);
     });
 
+    renderExtras(view, dd);
+
     var noteBlock = el("div", "card diet-card");
     noteBlock.appendChild(el("h2", null, "Notes for the day"));
     var ta = document.createElement("textarea");
@@ -451,6 +591,224 @@
     });
     noteBlock.appendChild(ta);
     view.appendChild(noteBlock);
+  }
+
+  /* ---------- off-plan / snap a meal ---------- */
+  function renderExtras(view, dd) {
+    var exCard = el("div", "card diet-card");
+    exCard.appendChild(el("h2", null, "Off-plan / extra meals"));
+
+    if (!geminiCfg().apiKey) {
+      var noKey = el("div", "snap-nokey");
+      noKey.appendChild(el("p", "chart-note", "Add your free Gemini API key in Settings"));
+      var go = el("button", "btn primary", "Open Settings");
+      go.addEventListener("click", function () {
+        document.querySelector('[data-view="settings"]').click();
+      });
+      noKey.appendChild(go);
+      exCard.appendChild(noKey);
+    } else {
+      var btnRow = el("div", "snap-btns");
+      var snapLab = el("label", "btn primary", "📷 Snap a meal");
+      var fileIn = document.createElement("input");
+      fileIn.type = "file";
+      fileIn.accept = "image/*";
+      fileIn.setAttribute("capture", "environment");
+      fileIn.className = "hidden";
+      snapLab.appendChild(fileIn);
+      var descBtn = el("button", "btn primary", "✏️ Describe a meal");
+      btnRow.appendChild(snapLab);
+      btnRow.appendChild(descBtn);
+      exCard.appendChild(btnRow);
+
+      var panel = el("div", "snap-panel hidden");
+      exCard.appendChild(panel);
+      var photoFile = null;
+      var mode = "text";
+
+      function openPanel(m, file) {
+        mode = m;
+        photoFile = file || null;
+        panel.innerHTML = "";
+        panel.classList.remove("hidden");
+        if (mode === "photo" && photoFile) {
+          var img = document.createElement("img");
+          img.className = "snap-thumb";
+          img.src = URL.createObjectURL(photoFile);
+          panel.appendChild(img);
+        }
+        var ta = document.createElement("textarea");
+        ta.className = "diet-textarea snap-ta";
+        ta.placeholder = "Add details, e.g. 2 rotis with ghee, 1 katori paneer sabzi";
+        panel.appendChild(ta);
+        var go = el("button", "btn teal snap-analyse", "Analyse");
+        var status = el("div", "snap-status");
+        var errBox = el("div", "snap-error hidden");
+        panel.appendChild(go);
+        panel.appendChild(status);
+        panel.appendChild(errBox);
+        go.addEventListener("click", function () {
+          if (mode === "photo" && !photoFile) return;
+          go.disabled = true;
+          status.textContent = "Analysing…";
+          errBox.classList.add("hidden");
+          var userText = ta.value.trim() || "(none)";
+          var partsP;
+          if (mode === "photo") {
+            partsP = fileToJpegBase64(photoFile).then(function (b64) {
+              return [{ text: GEMINI_PROMPT + userText },
+                      { inline_data: { mime_type: "image/jpeg", data: b64 } }];
+            });
+          } else {
+            partsP = Promise.resolve([{ text: GEMINI_PROMPT + userText }]);
+          }
+          partsP.then(callGemini).then(function (j) {
+            var a = validateAnalysis(j);
+            showReview(panel, a, mode, ta.value.trim());
+          }).catch(function (e) {
+            go.disabled = false;
+            status.textContent = "";
+            errBox.classList.remove("hidden");
+            errBox.innerHTML = "";
+            errBox.appendChild(el("p", "snap-friendly", (e && e.friendly) || "Something went wrong"));
+            if (e && e.raw) errBox.appendChild(el("p", "snap-raw", String(e.raw).slice(0, 300)));
+          });
+        });
+      }
+
+      fileIn.addEventListener("change", function () {
+        if (fileIn.files[0]) openPanel("photo", fileIn.files[0]);
+        fileIn.value = "";
+      });
+      descBtn.addEventListener("click", function () { openPanel("text", null); });
+
+      function showReview(container, a, source, userText) {
+        container.innerHTML = "";
+        if (a.unusual) container.appendChild(el("p", "snap-flag", "⚠ Unusual value capped (kcal > 3000 in an item)"));
+        var nameIn = document.createElement("input");
+        nameIn.type = "text";
+        nameIn.className = "snap-name";
+        nameIn.value = "Off-plan meal " + nowHM();
+        container.appendChild(nameIn);
+        container.appendChild(el("p", "snap-conf", "Confidence: " + a.confidence + (a.notes ? " — " + a.notes : "")));
+
+        var itemsBox = el("div");
+        container.appendChild(itemsBox);
+        var totalsLine = el("p", "macro-line snap-totals");
+        container.appendChild(totalsLine);
+
+        function renderItems() {
+          itemsBox.innerHTML = "";
+          a.items.forEach(function (it, idx) {
+            var r = el("div", "snap-item");
+            r.appendChild(el("span", "snap-item-name", it.name + (it.portion ? " (" + it.portion + ")" : "")));
+            var g = document.createElement("input");
+            g.type = "number";
+            g.step = "0.5";
+            g.min = "0";
+            g.className = "portion-input";
+            g.value = it.grams;
+            if (!it._orig) {
+              it._orig = { grams: it.grams };
+              NUTRITION.nutrients.forEach(function (n) { it._orig[n.key] = it[n.key]; });
+            }
+            if (!it._orig.grams) g.disabled = true;
+            g.addEventListener("input", function () {
+              var v = parseFloat(g.value);
+              if (!isFinite(v) || v < 0 || !it._orig.grams) return;
+              var f = v / it._orig.grams;
+              it.grams = v;
+              NUTRITION.nutrients.forEach(function (n) { it[n.key] = it._orig[n.key] * f; });
+              renderTotals();
+            });
+            r.appendChild(g);
+            var rm = el("button", "snap-rm", "✕");
+            rm.setAttribute("aria-label", "Remove item");
+            rm.addEventListener("click", function () {
+              a.items.splice(idx, 1);
+              renderItems();
+              renderTotals();
+            });
+            r.appendChild(rm);
+            itemsBox.appendChild(r);
+          });
+        }
+        function renderTotals() {
+          var k = 0, p = 0, c = 0, f = 0;
+          a.items.forEach(function (it) { k += it.kcal; p += it.protein; c += it.carbs; f += it.fat; });
+          totalsLine.textContent = "≈ " + Math.round(k) + " kcal · P " + Math.round(p * 10) / 10 +
+            " g · C " + Math.round(c) + " g · F " + Math.round(f * 10) / 10 + " g";
+        }
+        renderItems();
+        renderTotals();
+
+        container.appendChild(el("p", "chart-note", "If this replaced a planned meal, untick that meal above."));
+        var row = el("div", "snap-btns");
+        var saveB = el("button", "btn teal", "Save to " + dietDateLabel(dietDate));
+        saveB.addEventListener("click", function () {
+          if (!dd.extras) dd.extras = [];
+          var items = a.items.map(function (it) {
+            var o = { name: it.name, portion: it.portion, grams: it.grams };
+            NUTRITION.nutrients.forEach(function (n) { o[n.key] = it[n.key]; });
+            return o;
+          });
+          dd.extras.push({
+            id: Date.now().toString(36),
+            name: nameIn.value.trim() || "Off-plan meal",
+            time: nowHM(),
+            source: source,
+            confidence: a.confidence,
+            notes: a.notes,
+            items: items
+          });
+          save();
+          renderDiet();
+        });
+        var cancel = el("button", "btn", "Cancel");
+        cancel.addEventListener("click", function () { panel.classList.add("hidden"); panel.innerHTML = ""; });
+        row.appendChild(saveB);
+        row.appendChild(cancel);
+        container.appendChild(row);
+      }
+    }
+
+    view.appendChild(exCard);
+
+    /* saved extras */
+    extrasOf(dietDate).forEach(function (ex) {
+      var card2 = el("div", "card diet-card extra-card");
+      var h = el("h2", null, ex.name + " · " + ex.time);
+      card2.appendChild(h);
+      var et = extraTotals(ex);
+      card2.appendChild(el("div", "macro-line extra-macro",
+        "≈ " + Math.round(et.kcal) + " kcal · P " + Math.round(et.protein * 10) / 10 +
+        " g · C " + Math.round(et.carbs) + " g · F " + Math.round(et.fat * 10) / 10 + " g"));
+      var detBtn = el("button", "btn details-btn", "Details");
+      var detBox = el("div", "nutr-details hidden");
+      ex.items.forEach(function (it) {
+        detBox.appendChild(el("div", "nutr-detail-row extra-item-head",
+          it.name + (it.portion ? " (" + it.portion + ")" : "") + " — " + it.grams + " g"));
+        NUTRITION.nutrients.forEach(function (n) {
+          detBox.appendChild(el("div", "nutr-detail-row",
+            n.label + ": " + fmtNutrient(n, it[n.key] || 0) + " " + n.unit));
+        });
+      });
+      detBtn.addEventListener("click", function () {
+        detBox.classList.toggle("hidden");
+        detBtn.textContent = detBox.classList.contains("hidden") ? "Details" : "Hide";
+      });
+      card2.appendChild(detBtn);
+      card2.appendChild(detBox);
+      var del = el("button", "btn danger extra-del", "Delete");
+      del.addEventListener("click", function () {
+        if (!confirm("Delete \"" + ex.name + "\"?")) return;
+        dd.extras = extrasOf(dietDate).filter(function (x) { return x.id !== ex.id; });
+        save();
+        renderDiet();
+      });
+      card2.appendChild(del);
+      view.appendChild(card2);
+    });
   }
 
   /* ---------- progress view ---------- */
@@ -507,7 +865,7 @@
     /* average daily intake, last 7 days with data */
     var dataDates = Object.keys(state.diet).filter(function (d) {
       var dd = state.diet[d];
-      return dd && dd.meals && Object.keys(dd.meals).length;
+      return dd && ((dd.meals && Object.keys(dd.meals).length) || (dd.extras && dd.extras.length));
     }).sort().reverse().slice(0, 7);
     blockD.appendChild(el("h4", null, "Average daily intake (last 7 days with data)"));
     if (!dataDates.length) {
@@ -653,7 +1011,7 @@
     download("workout-log.csv", "﻿" + lines.join("\r\n"), "text/csv;charset=utf-8");
   }
   function exportDietCSV() {
-    var head = ["Date"].concat(DIET.map(function (m) { return m.name; })).concat(["Meals done", "Notes"])
+    var head = ["Date"].concat(DIET.map(function (m) { return m.name; })).concat(["Meals done", "Notes", "Extras"])
       .concat(NUTRITION.nutrients.map(function (n) { return n.label + " (" + n.unit + ")"; }));
     var lines = [head.map(csvCell).join(",")];
     Object.keys(state.diet).sort().forEach(function (dStr) {
@@ -662,7 +1020,8 @@
       DIET.forEach(function (m) {
         row.push(dd.meals && dd.meals[m.id] ? "Yes" : "");
       });
-      row.push(mealsDone(dStr), dd.note || "");
+      row.push(mealsDone(dStr), dd.note || "",
+        extrasOf(dStr).map(function (x) { return x.name; }).join("; "));
       var dt = dayTotals(dStr);
       NUTRITION.nutrients.forEach(function (n) { row.push(Math.round(dt[n.key] * 10) / 10); });
       lines.push(row.map(csvCell).join(","));
@@ -767,6 +1126,84 @@
     pblock.appendChild(el("p", "chart-note portion-meta", NUTRITION.sources));
     pblock.appendChild(el("p", "chart-note portion-meta", "Values are estimates (±10–15% for home-cooked food)."));
     view.appendChild(pblock);
+
+    /* snap a meal / Gemini */
+    var gblock = el("div", "settings-block");
+    gblock.appendChild(el("h3", null, "Snap a meal (Google Gemini)"));
+    var cfg = geminiCfg();
+    var keyRow = el("div", "portion-row");
+    keyRow.appendChild(el("span", "portion-label", "API key"));
+    var keyIn = document.createElement("input");
+    keyIn.type = "password";
+    keyIn.className = "portion-input gemini-key";
+    keyIn.value = cfg.apiKey;
+    keyIn.autocomplete = "off";
+    var showB = el("button", "btn gemini-show", "Show");
+    showB.addEventListener("click", function () {
+      var isPw = keyIn.type === "password";
+      keyIn.type = isPw ? "text" : "password";
+      showB.textContent = isPw ? "Hide" : "Show";
+    });
+    keyRow.appendChild(keyIn);
+    keyRow.appendChild(showB);
+    gblock.appendChild(keyRow);
+
+    var mRow = el("div", "portion-row");
+    mRow.appendChild(el("span", "portion-label", "Model"));
+    var mSel = document.createElement("select");
+    mSel.className = "diet-choice gemini-model";
+    GEMINI_MODELS.forEach(function (m) {
+      var o = document.createElement("option");
+      o.value = m; o.textContent = m;
+      mSel.appendChild(o);
+    });
+    mSel.value = cfg.model;
+    mRow.appendChild(mSel);
+    gblock.appendChild(mRow);
+
+    var gStatus = el("p", "chart-note gemini-status");
+    var gBtns = el("div");
+    var saveK = el("button", "btn primary", "Save");
+    saveK.addEventListener("click", function () {
+      saveGeminiCfg(keyIn.value.trim(), mSel.value);
+      gStatus.textContent = "Saved.";
+    });
+    var testK = el("button", "btn", "Test key");
+    testK.addEventListener("click", function () {
+      saveGeminiCfg(keyIn.value.trim(), mSel.value);
+      testK.disabled = true;
+      gStatus.textContent = "Testing…";
+      callGemini([{ text: 'Reply with {"ok":true}' }]).then(function () {
+        gStatus.textContent = "Key works ✓";
+        testK.disabled = false;
+      }).catch(function (e) {
+        gStatus.textContent = (e && e.friendly) || "Test failed";
+        if (e && e.raw) gStatus.textContent += " — " + String(e.raw).slice(0, 200);
+        testK.disabled = false;
+      });
+    });
+    var remK = el("button", "btn danger", "Remove key");
+    remK.addEventListener("click", function () {
+      localStorage.removeItem(GEMINI_STORE);
+      keyIn.value = "";
+      gStatus.textContent = "Key removed.";
+    });
+    gBtns.appendChild(saveK);
+    gBtns.appendChild(testK);
+    gBtns.appendChild(remK);
+    gblock.appendChild(gBtns);
+    gblock.appendChild(gStatus);
+    var keyLink = document.createElement("a");
+    keyLink.href = "https://aistudio.google.com/api-keys";
+    keyLink.target = "_blank";
+    keyLink.rel = "noopener";
+    keyLink.textContent = "Get a free key";
+    keyLink.className = "btn";
+    gblock.appendChild(keyLink);
+    gblock.appendChild(el("p", "chart-note portion-meta",
+      "Free tier: Google may use what you send to improve its products. Estimates are approximate (±20–30%). " +
+      "Needs internet. Your key is stored only on this device and is not included in backups."));
+    view.appendChild(gblock);
 
     var reset = el("button", "btn danger", "Reset all data");
     reset.addEventListener("click", function () {
