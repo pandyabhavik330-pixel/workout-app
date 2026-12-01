@@ -78,10 +78,20 @@
     return NUTRITION.choices[choiceKey].default;
   }
   function portionKey(mealId, itemId) { return mealId + "." + itemId; }
-  function itemGrams(mealId, item) {
+  function globalGrams(mealId, item) {
     var v = state.portions[portionKey(mealId, item.id)];
     return typeof v === "number" && !isNaN(v) ? v : item.grams;
   }
+  function dayPortions(dateStr) {
+    var dd = state.diet[dateStr];
+    return dd && dd.portions ? dd.portions : {};
+  }
+  function itemGrams(dateStr, mealId, item) {
+    var dv = dayPortions(dateStr)[portionKey(mealId, item.id)];
+    if (typeof dv === "number" && !isNaN(dv)) return dv;
+    return globalGrams(mealId, item);
+  }
+  function usualGrams(mealId, item) { return globalGrams(mealId, item); }
   function itemFoodKey(dateStr, item) {
     if (item.choice) return choiceFor(dateStr, item.choice);
     return item.food;
@@ -95,7 +105,7 @@
     var t = blankTotals();
     (NUTRITION.meals[mealId] || []).forEach(function (item) {
       var food = NUTRITION.foods[itemFoodKey(dateStr, item)];
-      var g = itemGrams(mealId, item);
+      var g = itemGrams(dateStr, mealId, item);
       if (!food) return;
       NUTRITION.nutrients.forEach(function (n) {
         t[n.key] += (food[n.key] || 0) * g / 100;
@@ -277,15 +287,16 @@ User's description (may be empty): `;
     return String(d.getHours()).padStart(2, "0") + ":" + String(d.getMinutes()).padStart(2, "0");
   }
   function itemText(dateStr, mealId, item) {
-    var g = itemGrams(mealId, item);
+    var g = itemGrams(dateStr, mealId, item);
     var unit = itemUnit(item);
+    var mark = typeof dayPortions(dateStr)[portionKey(mealId, item.id)] === "number" ? " (today)" : "";
     if (item.choice) {
       var c = NUTRITION.choices[item.choice];
       var sel = choiceFor(dateStr, item.choice);
       var opt = c.options.filter(function (o) { return o.food === sel; })[0];
-      return c.label + ": " + (opt ? opt.label : sel) + " — " + g + " " + unit;
+      return c.label + ": " + (opt ? opt.label : sel) + " — " + g + " " + unit + mark;
     }
-    return item.label + " — " + g + " " + unit;
+    return item.label + " — " + g + " " + unit + mark;
   }
   function el(tag, cls, text) {
     var e = document.createElement(tag);
@@ -459,6 +470,7 @@ User's description (may be empty): `;
 
   /* ---------- diet view ---------- */
   var dietDate = todayStr();
+  var openPortionMeals = new Set();
 
   function dietDateLabel(dateStr) {
     if (dateStr === todayStr()) return "Today";
@@ -503,15 +515,16 @@ User's description (may be empty): `;
     var panel = el("div", "card diet-card nutr-panel");
     panel.appendChild(el("h2", null, "Today's nutrition"));
     var grid = el("div", "nutr-grid");
+    var nutrRefs = {};
     NUTRITION.nutrients.forEach(function (n) {
       var v = totals[n.key];
       var pct = n.goal ? v / n.goal : 0;
       var cell = el("div", "nutr-cell");
       cell.appendChild(el("div", "nutr-label", n.label));
-      var val = n.limit
+      var valEl = el("div", "nutr-val", n.limit
         ? fmtNutrient(n, v) + " / under " + fmtNutrient(n, n.goal) + " " + n.unit
-        : fmtNutrient(n, v) + " / " + fmtNutrient(n, n.goal) + " " + n.unit;
-      cell.appendChild(el("div", "nutr-val", val));
+        : fmtNutrient(n, v) + " / " + fmtNutrient(n, n.goal) + " " + n.unit);
+      cell.appendChild(valEl);
       var barWrap = el("div", "nutr-bar");
       var fill = el("div", "nutr-fill");
       fill.style.width = Math.min(pct, 1) * 100 + "%";
@@ -522,9 +535,25 @@ User's description (may be empty): `;
       barWrap.appendChild(fill);
       cell.appendChild(barWrap);
       grid.appendChild(cell);
+      nutrRefs[n.key] = { val: valEl, fill: fill, n: n };
     });
     panel.appendChild(grid);
     view.appendChild(panel);
+    function updateNutrPanel() {
+      var t = dayTotals(dietDate);
+      NUTRITION.nutrients.forEach(function (n) {
+        var r = nutrRefs[n.key];
+        var v = t[n.key];
+        var pct = n.goal ? v / n.goal : 0;
+        r.val.textContent = n.limit
+          ? fmtNutrient(n, v) + " / under " + fmtNutrient(n, n.goal) + " " + n.unit
+          : fmtNutrient(n, v) + " / " + fmtNutrient(n, n.goal) + " " + n.unit;
+        r.fill.style.width = Math.min(pct, 1) * 100 + "%";
+        var cls = n.limit ? (pct <= 1 ? "ok" : "over")
+          : (pct >= 0.9 ? "ok" : pct >= 0.7 ? "warn" : "low");
+        r.fill.className = "nutr-fill fill-" + cls;
+      });
+    }
 
     DIET.forEach(function (meal) {
       var done = !!dd.meals[meal.id];
@@ -548,8 +577,10 @@ User's description (may be empty): `;
       var items = NUTRITION.meals[meal.id] || [];
       var ul = document.createElement("ul");
       ul.className = "diet-items";
+      var liRefs = {};
       items.forEach(function (item) {
         var li = el("li");
+        liRefs[item.id] = li;
         li.appendChild(document.createTextNode(itemText(dietDate, meal.id, item)));
         if (item.choice) {
           var c = NUTRITION.choices[item.choice];
@@ -575,23 +606,118 @@ User's description (may be empty): `;
       card.appendChild(ul);
 
       /* macro summary + details */
-      var mt = mealTotals(dietDate, meal.id);
       var macroBox = el("div", "meal-macros" + (done ? "" : " unticked"));
-      macroBox.appendChild(el("div", "macro-line",
-        "≈ " + Math.round(mt.kcal) + " kcal · P " + Math.round(mt.protein * 10) / 10 + " g · C " +
-        Math.round(mt.carbs) + " g · F " + Math.round(mt.fat * 10) / 10 + " g"));
-      var detBtn = el("button", "btn details-btn", "Details");
+      var macroLine = el("div", "macro-line");
       var detBox = el("div", "nutr-details hidden");
-      NUTRITION.nutrients.forEach(function (n) {
-        detBox.appendChild(el("div", "nutr-detail-row",
-          n.label + ": " + fmtNutrient(n, mt[n.key]) + " " + n.unit));
-      });
+      function refreshMealNums() {
+        var mt = mealTotals(dietDate, meal.id);
+        macroLine.textContent = "≈ " + Math.round(mt.kcal) + " kcal · P " +
+          Math.round(mt.protein * 10) / 10 + " g · C " + Math.round(mt.carbs) +
+          " g · F " + Math.round(mt.fat * 10) / 10 + " g";
+        detBox.innerHTML = "";
+        NUTRITION.nutrients.forEach(function (n) {
+          detBox.appendChild(el("div", "nutr-detail-row",
+            n.label + ": " + fmtNutrient(n, mt[n.key]) + " " + n.unit));
+        });
+      }
+      refreshMealNums();
+      macroBox.appendChild(macroLine);
+      var detBtn = el("button", "btn details-btn", "Details");
       detBtn.addEventListener("click", function () {
         detBox.classList.toggle("hidden");
         detBtn.textContent = detBox.classList.contains("hidden") ? "Details" : "Hide";
       });
       macroBox.appendChild(detBtn);
       macroBox.appendChild(detBox);
+
+      /* per-day portions editor */
+      var editBtn = el("button", "btn details-btn", "Edit portions");
+      var editBox = el("div", "portion-edit hidden");
+      var resetL = el("button", "portion-reset", "Reset to usual");
+      function mealHasOverrides() {
+        var dp = dayPortions(dietDate);
+        return items.some(function (it) { return typeof dp[portionKey(meal.id, it.id)] === "number"; });
+      }
+      function refreshResetLink() {
+        resetL.classList.toggle("hidden", !mealHasOverrides());
+      }
+      items.forEach(function (item) {
+        var rowP = el("div", "portion-row");
+        rowP.appendChild(el("span", "portion-label", item.choice ? NUTRITION.choices[item.choice].label : item.label));
+        if (item.choice) {
+          var c2 = NUTRITION.choices[item.choice];
+          var sel2 = document.createElement("select");
+          sel2.className = "diet-choice";
+          c2.options.forEach(function (o) {
+            var opt = document.createElement("option");
+            opt.value = o.food; opt.textContent = o.label;
+            sel2.appendChild(opt);
+          });
+          sel2.value = choiceFor(dietDate, item.choice);
+          sel2.addEventListener("change", function () {
+            if (!dd.choices) dd.choices = {};
+            dd.choices[item.choice] = sel2.value;
+            save();
+            renderDiet();
+          });
+          rowP.appendChild(sel2);
+        }
+        var key = portionKey(meal.id, item.id);
+        var inp = document.createElement("input");
+        inp.type = "text";
+        inp.inputMode = "decimal";
+        inp.className = "portion-input";
+        inp.value = String(itemGrams(dietDate, meal.id, item));
+        var status = el("span", "portion-status", "");
+        function refreshRow(saved) {
+          var hasOv = typeof dayPortions(dietDate)[key] === "number";
+          rowP.classList.toggle("portion-changed", hasOv);
+          status.textContent = hasOv
+            ? (saved ? "Saved ✓ · " : "") + "usual " + usualGrams(meal.id, item) + " " + itemUnit(item)
+            : (saved ? "Saved ✓" : "");
+        }
+        refreshRow(false);
+        inp.addEventListener("input", function () {
+          var v = parseFloat(inp.value.replace(",", "."));
+          var usual = usualGrams(meal.id, item);
+          if (!dd.portions) dd.portions = {};
+          if (inp.value.trim() === "" || isNaN(v) || v < 0 || v === usual) delete dd.portions[key];
+          else dd.portions[key] = v;
+          save();
+          refreshRow(true);
+          liRefs[item.id].firstChild.textContent = itemText(dietDate, meal.id, item);
+          refreshMealNums();
+          updateNutrPanel();
+          refreshResetLink();
+        });
+        inp.addEventListener("blur", function () {
+          inp.value = String(itemGrams(dietDate, meal.id, item));
+          refreshRow(false);
+        });
+        rowP.appendChild(inp);
+        rowP.appendChild(el("span", "portion-unit", itemUnit(item)));
+        rowP.appendChild(status);
+        editBox.appendChild(rowP);
+      });
+      resetL.addEventListener("click", function () {
+        if (!dd.portions) return;
+        items.forEach(function (it) { delete dd.portions[portionKey(meal.id, it.id)]; });
+        save();
+        renderDiet();
+      });
+      refreshResetLink();
+      editBox.appendChild(resetL);
+      if (openPortionMeals.has(meal.id)) {
+        editBox.classList.remove("hidden");
+        editBtn.textContent = "Done editing";
+      }
+      editBtn.addEventListener("click", function () {
+        var open = editBox.classList.toggle("hidden");
+        editBtn.textContent = open ? "Edit portions" : "Done editing";
+        if (open) openPortionMeals.delete(meal.id); else openPortionMeals.add(meal.id);
+      });
+      macroBox.appendChild(editBtn);
+      macroBox.appendChild(editBox);
       card.appendChild(macroBox);
       view.appendChild(card);
     });
@@ -1108,7 +1234,7 @@ User's description (may be empty): `;
     var pblock = el("div", "settings-block");
     pblock.appendChild(el("h3", null, "Diet portions"));
     pblock.appendChild(el("p", "chart-note",
-      "Tap an amount to change it; it saves automatically. Changes apply to all days, past and future. Clear a box to go back to the default."));
+      "Tap an amount to change it; it saves automatically. Changes apply to all days, past and future. Clear a box to go back to the default. To change just one day, use Edit portions on the Diet tab."));
     DIET.forEach(function (meal) {
       var items = NUTRITION.meals[meal.id] || [];
       if (!items.length) return;
@@ -1120,7 +1246,7 @@ User's description (may be empty): `;
         inp.type = "text";
         inp.inputMode = "decimal";
         inp.className = "portion-input";
-        inp.value = String(itemGrams(meal.id, item));
+        inp.value = String(globalGrams(meal.id, item));
         var key = portionKey(meal.id, item.id);
         var status = el("span", "portion-status", "");
         function mark() {
@@ -1139,7 +1265,7 @@ User's description (may be empty): `;
           clearTimeout(inp._t);
           inp._t = setTimeout(mark, 1200);
         });
-        inp.addEventListener("blur", function () { inp.value = String(itemGrams(meal.id, item)); });
+        inp.addEventListener("blur", function () { inp.value = String(globalGrams(meal.id, item)); });
         row.appendChild(inp);
         row.appendChild(el("span", "portion-unit", itemUnit(item)));
         row.appendChild(status);

@@ -186,3 +186,7 @@ td.tick { color: #00755c; font-weight: 700; }
 .portion-status { width: 74px; font-size: 0.75rem; color: #0a8f6c; }
 .portion-changed .portion-label { font-weight: 600; color: #1F1B4D; }
 .portion-changed .portion-input { border-color: #00D4A0; background: #effdf8; }
+
+/* Per-day portion editor */
+.portion-edit { margin-top: 8px; border-top: 1px dashed #ddd; padding-top: 8px; }
+.portion-reset { border: none; background: none; color: #00755c; font-size: 0.8rem; text-decoration: underline; cursor: pointer; padding: 6px 0 0; }
