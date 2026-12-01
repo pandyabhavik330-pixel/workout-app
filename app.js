@@ -157,10 +157,29 @@ User's description (may be empty): `;
     if ((status === 400 || status === 403) && /api.?key/i.test(raw || "")) return "Key invalid — check it in Settings";
     if (status === 429) return "Free limit reached for now; try later or pick another model in Settings";
     if (status === 404) return "Model not available, pick another in Settings";
+    if (status === 500 || status === 503) return "Gemini is busy right now; try again in a few minutes";
     return "Request failed (HTTP " + status + ")";
   }
   function callGemini(parts) {
     var cfg = geminiCfg();
+    var models = [cfg.model].concat(GEMINI_MODELS.filter(function (m) { return m !== cfg.model; }));
+    var attempts = [models[0], models[0]].concat(models.slice(1));
+    var i = 0;
+    function next(lastErr) {
+      if (i >= attempts.length) return Promise.reject(lastErr);
+      var model = attempts[i], delay = i === 1 ? 1500 : 0;
+      i++;
+      return new Promise(function (r) { setTimeout(r, delay); })
+        .then(function () { return callGeminiOnce(parts, cfg.apiKey, model); })
+        .catch(function (e) {
+          if (e && [404, 429, 500, 503].indexOf(e.status) >= 0) return next(e);
+          throw e;
+        });
+    }
+    return next();
+  }
+  function callGeminiOnce(parts, apiKey, model) {
+    var cfg = { apiKey: apiKey, model: model };
     var ctrl = new AbortController();
     var to = setTimeout(function () { ctrl.abort(); }, 60000);
     return fetch("https://generativelanguage.googleapis.com/v1beta/models/" + cfg.model + ":generateContent", {
@@ -174,7 +193,7 @@ User's description (may be empty): `;
     }).then(function (res) {
       if (!res.ok) {
         return res.text().then(function (t) {
-          throw { friendly: geminiFriendly(res.status, t), raw: t };
+          throw { friendly: geminiFriendly(res.status, t), raw: t, status: res.status };
         });
       }
       return res.json();
